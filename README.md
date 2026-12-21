@@ -2,6 +2,7 @@
 
 This small ESP-IDF app checks an SSD1306 I2C OLED, a digital-output touch
 sensor, three push buttons, a buzzer, and the ESP32's built-in LED.
+<img width="1600" height="1200" alt="image" src="https://github.com/user-attachments/assets/a1e3af91-b9b1-4673-a7fa-02a717bf64ba" />
 
 ## Project structure
 
@@ -50,7 +51,7 @@ The OLED is configured for 128x32 pixels.
 
 In my case oled_display: SSD1306 acknowledged at 0x3C
 
-### OLED Display Details(link[https://store.roboticsbd.com/display/1634-091-inch-128x32-blue-oled-display-module-with-i2ciic-serial-interface-robotics-bangladesh.html]):
+### OLED Display Details(link)[https://store.roboticsbd.com/display/1634-091-inch-128x32-blue-oled-display-module-with-i2ciic-serial-interface-robotics-bangladesh.html]:
 - Size: 0.91 inch
 - Resolution: 128 x 32
 - Controlling Chip: SSD1306
@@ -60,7 +61,7 @@ In my case oled_display: SSD1306 acknowledged at 0x3C
 - Interface Type: IIC
 - Light Color: White
 
-### Push Button Details(link[https://store.roboticsbd.com/electronic-switches/761-push-button-switch-robotics-bangladesh.html]):
+### Push Button Details(link)[https://store.roboticsbd.com/electronic-switches/761-push-button-switch-robotics-bangladesh.html]:
 - 2 PIN
 - Single-Pole Single-Throw (SPST) through-hole design
 
