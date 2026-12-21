@@ -13,6 +13,7 @@
 #define OLED_DISPLAY_ADDRESS_2 0x3D
 
 esp_err_t oled_display_init(void);
+esp_err_t oled_display_scan_i2c(void);
 void oled_display_show_status(bool touch_on,
                               const bool buttons_pressed[3],
                               bool led_on);

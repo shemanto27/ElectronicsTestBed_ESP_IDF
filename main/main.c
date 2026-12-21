@@ -31,7 +31,12 @@ void app_main(void)
 
     const esp_err_t oled_result = oled_display_init();
     const bool oled_available = oled_result == ESP_OK;
-    if (!oled_available && oled_result != ESP_ERR_NOT_FOUND) {
+    if (oled_result == ESP_ERR_NOT_FOUND || oled_result == ESP_ERR_TIMEOUT) {
+        const esp_err_t scan_result = oled_display_scan_i2c();
+        if (scan_result != ESP_OK) {
+            ESP_LOGE(TAG, "I2C scan failed: %s", esp_err_to_name(scan_result));
+        }
+    } else if (!oled_available) {
         ESP_ERROR_CHECK(oled_result);
     }
 

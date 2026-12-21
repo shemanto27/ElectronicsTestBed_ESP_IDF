@@ -48,6 +48,22 @@ GPIO21/22 are valid I2C pins on a classic ESP32; `D22` should mean GPIO22 on
 your board. The app scans for the OLED at I2C address `0x3C` and `0x3D`.
 The OLED is configured for 128x32 pixels.
 
+In my case oled_display: SSD1306 acknowledged at 0x3C
+
+### OLED Display Details(link[https://store.roboticsbd.com/display/1634-091-inch-128x32-blue-oled-display-module-with-i2ciic-serial-interface-robotics-bangladesh.html]):
+- Size: 0.91 inch
+- Resolution: 128 x 32
+- Controlling Chip: SSD1306
+- Display Area: 22.384 x 5.584mm
+- Driving Voltage: 3-5V
+- Operating Temperature: -40~70 celsius
+- Interface Type: IIC
+- Light Color: White
+
+### Push Button Details(link[https://store.roboticsbd.com/electronic-switches/761-push-button-switch-robotics-bangladesh.html]):
+- 2 PIN
+- Single-Pole Single-Throw (SPST) through-hole design
+
 ### Electrical and boot notes
 
 - Power the OLED from 3.3V. Some breakout boards accept 5V power but pull their
@@ -89,7 +105,8 @@ be observed physically (display, sound, LED) or through its input response.
 ## Build and run
 
 This code uses ESP-IDF's I2C master driver and split GPIO/LEDC driver
-components (ESP-IDF 5.3 or newer).
+components (ESP-IDF 5.3 or newer; tested APIs are compatible with ESP-IDF
+6.1.1).
 
 ### Setup
 
@@ -110,13 +127,16 @@ Replace `PORT` with your board's serial port (for example, `/dev/ttyUSB0`).
 Press Ctrl-] to exit the monitor. In the VS Code ESP-IDF extension, the
 equivalent workflow is set target, build, flash, and monitor.
 
-If the log says `No SSD1306 found`, the ESP32 did not get an I2C acknowledgement
-at either common address. Check OLED power and shared ground, ensure SDA goes
-to GPIO21 and SCL to GPIO22, verify that the module is in I2C mode, and check
-for pull-ups to 3.3V. If your display uses another I2C address, update
-`OLED_DISPLAY_ADDRESS_1` / `OLED_DISPLAY_ADDRESS_2` in
-`components/oled_display/include/oled_display.h`. The rest of the test should
-continue without an OLED.
+If neither OLED address acknowledges or a probe times out, the firmware
+automatically scans valid 7-bit addresses (`0x08`-`0x77`) using the already
+initialized I2C bus. `ESP_ERR_NOT_FOUND` means that address did not acknowledge;
+a timeout is inconclusive and is reported separately. Check OLED power and
+shared ground, ensure SDA goes to GPIO21 and SCL to GPIO22, verify that the
+module is in I2C mode, and check for pull-ups to 3.3V. External pull-ups are
+recommended; the ESP32's internal pull-ups are weak for I2C. If your display
+uses another address, update `OLED_DISPLAY_ADDRESS_1` /
+`OLED_DISPLAY_ADDRESS_2` in `components/oled_display/include/oled_display.h`.
+The rest of the test continues without an OLED after the scan.
 
 The `spi_flash` size warning is separate from the OLED issue: your chip reports
 4 MB but the app image had been configured for 2 MB. This project's flash-size

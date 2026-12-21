@@ -13,6 +13,10 @@ static i2c_master_bus_handle_t s_i2c_bus;
 static i2c_master_dev_handle_t s_oled_device;
 static uint8_t s_framebuffer[OLED_DISPLAY_WIDTH * OLED_DISPLAY_HEIGHT / 8];
 
+#define I2C_TIMEOUT_MS 100
+#define I2C_SCAN_FIRST_ADDRESS 0x08
+#define I2C_SCAN_LAST_ADDRESS 0x77
+
 static const uint8_t s_font_letters[26][5] = {
     {0x7E, 0x11, 0x11, 0x11, 0x7E}, {0x7F, 0x49, 0x49, 0x49, 0x36},
     {0x3E, 0x41, 0x41, 0x41, 0x22}, {0x7F, 0x41, 0x41, 0x22, 0x1C},
@@ -80,7 +84,7 @@ static void oled_command(uint8_t command)
     ESP_ERROR_CHECK(i2c_master_transmit(s_oled_device, packet, sizeof(packet), 100));
 }
 
-static void oled_controller_init(void)
+static esp_err_t oled_controller_init(void)
 {
     const uint8_t init_commands[] = {
         0xAE,       0xD5, 0x80, 0xA8, 0x1F, 0xD3, 0x00, 0x40, 0x8D, 0x14,
@@ -90,11 +94,16 @@ static void oled_controller_init(void)
     uint8_t packet[sizeof(init_commands) + 1];
     packet[0] = 0x00;
     memcpy(&packet[1], init_commands, sizeof(init_commands));
-    ESP_ERROR_CHECK(i2c_master_transmit(s_oled_device, packet, sizeof(packet), 100));
+    return i2c_master_transmit(s_oled_device, packet, sizeof(packet),
+                               I2C_TIMEOUT_MS);
 }
 
 esp_err_t oled_display_init(void)
 {
+    if (s_i2c_bus != NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
     const i2c_master_bus_config_t bus_config = {
         .i2c_port = I2C_NUM_0,
         .sda_io_num = OLED_DISPLAY_SDA_GPIO,
@@ -105,6 +114,8 @@ esp_err_t oled_display_init(void)
     };
     esp_err_t result = i2c_new_master_bus(&bus_config, &s_i2c_bus);
     if (result != ESP_OK) {
+        ESP_LOGE(TAG, "I2C master bus initialization failed: %s",
+                 esp_err_to_name(result));
         return result;
     }
 
@@ -113,13 +124,29 @@ esp_err_t oled_display_init(void)
         OLED_DISPLAY_ADDRESS_2,
     };
     uint8_t found_address = 0;
+    bool probe_timed_out = false;
     for (size_t i = 0; i < sizeof(addresses) / sizeof(addresses[0]); ++i) {
-        if (i2c_master_probe(s_i2c_bus, addresses[i], 100) == ESP_OK) {
+        result = i2c_master_probe(s_i2c_bus, addresses[i],
+                                  I2C_TIMEOUT_MS);
+        if (result == ESP_OK) {
             found_address = addresses[i];
             break;
         }
+        if (result == ESP_ERR_TIMEOUT) {
+            probe_timed_out = true;
+            ESP_LOGW(TAG, "I2C probe at 0x%02X timed out", addresses[i]);
+        } else if (result != ESP_ERR_NOT_FOUND) {
+            ESP_LOGE(TAG, "I2C probe at 0x%02X failed: %s",
+                     addresses[i], esp_err_to_name(result));
+            return result;
+        }
     }
     if (found_address == 0) {
+        if (probe_timed_out) {
+            ESP_LOGE(TAG, "Could not determine whether an SSD1306 is present; "
+                          "I2C probe timed out");
+            return ESP_ERR_TIMEOUT;
+        }
         ESP_LOGE(TAG, "No SSD1306 found at I2C address 0x3C or 0x3D");
         return ESP_ERR_NOT_FOUND;
     }
@@ -134,8 +161,75 @@ esp_err_t oled_display_init(void)
         return result;
     }
     ESP_LOGI(TAG, "SSD1306 acknowledged at 0x%02X", found_address);
-    oled_controller_init();
-    return ESP_OK;
+    return oled_controller_init();
+}
+
+esp_err_t oled_display_scan_i2c(void)
+{
+    if (s_i2c_bus == NULL) {
+        ESP_LOGE(TAG, "I2C_SCAN: Cannot scan; I2C master bus is not initialized");
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    ESP_LOGI(TAG, "I2C_SCAN: Starting I2C scan...");
+    size_t devices_found = 0;
+    size_t timeouts = 0;
+    bool found_oled_address_1 = false;
+    bool found_oled_address_2 = false;
+    bool oled_address_1_timed_out = false;
+    bool oled_address_2_timed_out = false;
+    esp_err_t scan_error = ESP_OK;
+
+    for (uint16_t address = I2C_SCAN_FIRST_ADDRESS;
+         address <= I2C_SCAN_LAST_ADDRESS; ++address) {
+        const bool is_oled_address =
+            address == OLED_DISPLAY_ADDRESS_1 ||
+            address == OLED_DISPLAY_ADDRESS_2;
+        if (is_oled_address) {
+            ESP_LOGI(TAG, "I2C_SCAN: Checking address 0x%02X...", address);
+        }
+
+        const esp_err_t result = i2c_master_probe(
+            s_i2c_bus, (uint8_t)address, I2C_TIMEOUT_MS);
+        if (result == ESP_OK) {
+            ++devices_found;
+            found_oled_address_1 |= address == OLED_DISPLAY_ADDRESS_1;
+            found_oled_address_2 |= address == OLED_DISPLAY_ADDRESS_2;
+            ESP_LOGI(TAG, "I2C_SCAN: Device found at 0x%02X", address);
+        } else if (result == ESP_ERR_NOT_FOUND) {
+            if (is_oled_address) {
+                ESP_LOGI(TAG, "I2C_SCAN: No response at 0x%02X", address);
+            }
+        } else if (result == ESP_ERR_TIMEOUT) {
+            ++timeouts;
+            oled_address_1_timed_out |= address == OLED_DISPLAY_ADDRESS_1;
+            oled_address_2_timed_out |= address == OLED_DISPLAY_ADDRESS_2;
+            ESP_LOGW(TAG, "I2C_SCAN: Timeout at 0x%02X; device presence "
+                          "could not be determined", address);
+        } else {
+            ESP_LOGE(TAG, "I2C_SCAN: Probe at 0x%02X failed: %s",
+                     address, esp_err_to_name(result));
+            if (scan_error == ESP_OK) {
+                scan_error = result;
+            }
+        }
+    }
+
+    ESP_LOGI(TAG, "I2C_SCAN: OLED address 0x%02X: %s",
+             OLED_DISPLAY_ADDRESS_1,
+             found_oled_address_1 ? "detected" :
+             (oled_address_1_timed_out ? "inconclusive (timeout)" :
+                                         "not acknowledged"));
+    ESP_LOGI(TAG, "I2C_SCAN: OLED address 0x%02X: %s",
+             OLED_DISPLAY_ADDRESS_2,
+             found_oled_address_2 ? "detected" :
+             (oled_address_2_timed_out ? "inconclusive (timeout)" :
+                                         "not acknowledged"));
+    ESP_LOGI(TAG, "I2C_SCAN: Scan completed. %u device%s found; %u timeout%s "
+                   "(timeouts are inconclusive).",
+             (unsigned)devices_found, devices_found == 1 ? "" : "s",
+             (unsigned)timeouts, timeouts == 1 ? "" : "s");
+    return scan_error;
 }
 
 void oled_display_show_status(bool touch_on,
